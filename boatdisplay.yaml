@@ -33,10 +33,6 @@ touchscreen:
   - platform: ft63x6
     id: my_touchscreen
     interrupt_pin: 7
-    transform:
-      swap_xy: true
-      mirror_y: true
-      mirror_x: false
     on_touch:
       - if:
           condition:
@@ -74,7 +70,6 @@ display:
     id: w32_disp
     model: wt32-sc01-plus
     data_rate: 10MHz
-    rotation: 90
 
 api:
   encryption:
@@ -201,7 +196,7 @@ light:
     name: Screen Backlight
     output: backlight_output
     restore_mode: RESTORE_DEFAULT_ON
-    initial_value: 0.75
+#    initial_value: 0.75
   - platform: monochromatic
     id: dummy_light
     name: Dummy
@@ -212,6 +207,11 @@ light:
           state:
             checked: !lambda return id(dummy_light).current_values.is_on();
 
+image:
+  - file: images/bg_boat.png
+    id: img_bg_boat
+    type: RGB565
+
 font:
   - file: "gfonts://Roboto"
     id: font_regular
@@ -221,7 +221,7 @@ font:
     id: font_bold
     size: 20
     bpp: 4
-  - file: "https://github.com/Pictogrammers/MaterialDesignIcons-Webfont/raw/main/fonts/materialdesignicons-webfont.ttf"
+  - file: "fonts/materialdesignicons-webfont.ttf"
     id: font_icons
     size: 32
     bpp: 4
@@ -246,14 +246,15 @@ font:
 
 lvgl:
   displays:
-    - display_id: w32_disp
+    - w32_disp
   touchscreens:
-    - touchscreen_id: my_touchscreen
+    - my_touchscreen
+  rotation: 90
   color_depth: 16
   bg_color: 0x0D1117
 
   on_idle:
-    timeout: 60s
+    timeout: 10min
     then:
       - globals.set:
           id: is_inactive
@@ -276,500 +277,508 @@ lvgl:
     # ── Main Screen ─────────────────────────────────────────────
     - id: main_page
       bg_color: 0x0D1117
+      bg_image_src: img_bg_boat
+      bg_image_opa: 100%
       widgets:
 
         # Row 1 ── Time card (2-col wide), Coffeelamp, Rooms
-        - type: btn
-          id: time_card
-          x: 8
-          y: 8
-          width: 228
-          height: 96
-          styles: card_style
-          on_click:
-            - logger.log: "Time clicked"
-          widgets:
-            - type: label
-              id: lbl_time
-              x: 8
-              y: 6
-              text_font: font_bold
-              text: "--:--"
-            - type: label
-              align: BOTTOM_LEFT
-              x: 8
-              y: -6
-              text_font: font_regular
-              text: "Rotterdam (NL)"
+        - button:
+            id: time_card
+            x: 8
+            y: 8
+            width: 228
+            height: 96
+            styles: card_style
+            on_click:
+              - logger.log: "Time clicked"
+            widgets:
+              - label:
+                  id: lbl_time
+                  x: 8
+                  y: 6
+                  text_font: font_bold
+                  text: "--:--"
+              - label:
+                  align: BOTTOM_LEFT
+                  x: 8
+                  y: -6
+                  text_font: font_regular
+                  text: "Rotterdam (NL)"
 
-        - type: btn
-          id: btn_coffeelamp_main
-          x: 244
-          y: 8
-          width: 110
-          height: 96
-          checkable: false
-          styles: card_style
-          checked:
-            bg_color: 0x1E5799
-            border_color: 0x5B9BD5
-          on_click:
-            - homeassistant.service:
-                service: light.toggle
-                data:
-                  entity_id: light.gardenlight_3
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰟕"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Coffeelamp"
+        - button:
+            id: btn_coffeelamp_main
+            x: 244
+            y: 8
+            width: 110
+            height: 96
+            checkable: false
+            styles: card_style
+            checked:
+              bg_color: 0x1E5799
+              border_color: 0x5B9BD5
+            on_click:
+              - homeassistant.service:
+                  service: light.toggle
+                  data:
+                    entity_id: light.gardenlight_3
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰟕"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Coffeelamp"
 
-        - type: btn
-          x: 362
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: rooms_page
-          on_long_press:
-            - logger.log: "Rooms long pressed"
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰠡"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Rooms"
+        - button:
+            x: 362
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: rooms_page
+            on_long_press:
+              - logger.log: "Rooms long pressed"
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰠡"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Rooms"
 
         # Row 2 ── Favorite, Outside Temp, Inside Temp
-        - type: btn
-          x: 8
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - logger.log: "Favorite clicked"
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰋑"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Favorite"
+        - button:
+            x: 8
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - logger.log: "Favorite clicked"
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰋑"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Favorite"
 
-        - type: obj
-          x: 126
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰔏"
-            - type: label
-              id: lbl_garden_temp
-              align: CENTER
-              text_font: font_bold
-              text: "-.-"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Outside"
+        - obj:
+            x: 126
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰔏"
+              - label:
+                  id: lbl_garden_temp
+                  align: CENTER
+                  text_font: font_bold
+                  text: "-.-"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Outside"
 
-        - type: obj
-          x: 244
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰔏"
-            - type: label
-              id: lbl_inside_temp
-              align: CENTER
-              text_font: font_bold
-              text: "-.-"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Inside"
+        - obj:
+            x: 244
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰔏"
+              - label:
+                  id: lbl_inside_temp
+                  align: CENTER
+                  text_font: font_bold
+                  text: "-.-"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Inside"
 
         # Row 3 ── Screen, Brightness, Beamer On, Beamer Off
-        - type: btn
-          id: btn_screen_toggle
-          x: 8
-          y: 216
-          width: 110
-          height: 96
-          checkable: false
-          styles: card_style
-          checked:
-            bg_color: 0x1E5799
-            border_color: 0x5B9BD5
-          on_click:
-            - if:
-                condition:
-                  lambda: return id(dummy_light).current_values.is_on();
-                then:
-                  - light.turn_off:
-                      id: dummy_light
-                else:
-                  - light.turn_on:
-                      id: dummy_light
-                      brightness: 100%
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰝩"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Screen"
+        - button:
+            id: btn_screen_toggle
+            x: 8
+            y: 216
+            width: 110
+            height: 96
+            checkable: false
+            styles: card_style
+            checked:
+              bg_color: 0x1E5799
+              border_color: 0x5B9BD5
+            on_click:
+              - if:
+                  condition:
+                    lambda: return id(dummy_light).current_values.is_on();
+                  then:
+                    - light.turn_off:
+                        id: dummy_light
+                  else:
+                    - light.turn_on:
+                        id: dummy_light
+                        brightness: 100%
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰝩"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Screen"
 
-        - type: btn
-          x: 126
-          y: 216
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: led_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰖨"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Brightness"
+        - button:
+            x: 126
+            y: 216
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: led_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰖨"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Brightness"
 
-        - type: btn
-          x: 244
-          y: 216
-          width: 110
-          height: 96
-          styles: card_style
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰐮"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Beamer On"
+        - button:
+            x: 244
+            y: 216
+            width: 110
+            height: 96
+            styles: card_style
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰐮"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Beamer On"
 
-        - type: btn
-          x: 362
-          y: 216
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - homeassistant.service:
-                service: light.toggle
-                data:
-                  entity_id: light.gardenlight_3
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰐮"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Beamer Off"
+        - button:
+            x: 362
+            y: 216
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - homeassistant.service:
+                  service: light.toggle
+                  data:
+                    entity_id: light.gardenlight_3
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰐮"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Beamer Off"
 
     # ── Rooms Screen ─────────────────────────────────────────────
     - id: rooms_page
       bg_color: 0x0D1117
+      bg_image_src: img_bg_boat
+      bg_image_opa: 100%
       widgets:
 
-        - type: btn
-          x: 8
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: CENTER
-              text_font: font_icons
-              text: "󰁍"
+        - button:
+            x: 8
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: font_icons
+                  text: "󰁍"
 
-        - type: btn
-          x: 126
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: livingroom_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰒹"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Living Room"
+        - button:
+            x: 126
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: livingroom_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰒹"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Living Room"
 
-        - type: btn
-          x: 244
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰿒"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Main Bedroom"
+        - button:
+            x: 244
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰿒"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Main Bedroom"
 
-        - type: btn
-          x: 362
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰢠"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Quinten Room"
+        - button:
+            x: 362
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰢠"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Quinten Room"
 
-        - type: btn
-          x: 8
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰩰"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Kitchen"
+        - button:
+            x: 8
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰩰"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Kitchen"
 
-        - type: btn
-          x: 126
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰦠"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Bathroom"
+        - button:
+            x: 126
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰦠"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Bathroom"
 
-        - type: btn
-          x: 244
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰦫"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Toilet"
+        - button:
+            x: 244
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰦫"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Toilet"
 
-        - type: btn
-          x: 362
-          y: 112
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰾑"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Cody Room"
+        - button:
+            x: 362
+            y: 112
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰾑"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Cody Room"
 
-        - type: btn
-          x: 8
-          y: 216
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰷺"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Garden"
+        - button:
+            x: 8
+            y: 216
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰷺"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Garden"
 
     # ── Brightness / LED Screen ───────────────────────────────────
     - id: led_page
       bg_color: 0x0D1117
+      bg_image_src: img_bg_boat
+      bg_image_opa: 100%
       widgets:
 
-        - type: btn
-          x: 0
-          y: 0
-          width: 48
-          height: 320
-          styles: card_style
-          on_click:
-            - lvgl.page.show: main_page
-          widgets:
-            - type: label
-              align: CENTER
-              text_font: font_icons
-              text: "󰅁"
+        - button:
+            x: 0
+            y: 0
+            width: 48
+            height: 320
+            styles: card_style
+            on_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: font_icons
+                  text: "󰅁"
 
-        - type: slider
-          id: brightness_slider
-          x: 200
-          y: 8
-          width: 100
-          height: 304
-          min_value: 0
-          max_value: 100
-          value: 75
-          on_value:
-            - number.set:
-                id: screen_brightness
-                value: !lambda return x;
+        - slider:
+            id: brightness_slider
+            x: 200
+            y: 8
+            width: 100
+            height: 304
+            min_value: 0
+            max_value: 100
+            value: 75
+            on_value:
+              - number.set:
+                  id: screen_brightness
+                  value: !lambda return x;
 
     # ── Living Room Screen ────────────────────────────────────────
     - id: livingroom_page
       bg_color: 0x0D1117
+      bg_image_src: img_bg_boat
+      bg_image_opa: 100%
       widgets:
 
-        - type: btn
-          x: 8
-          y: 8
-          width: 110
-          height: 96
-          styles: card_style
-          on_click:
-            - lvgl.page.show: rooms_page
-          widgets:
-            - type: label
-              align: CENTER
-              text_font: font_icons
-              text: "󰁍"
+        - button:
+            x: 8
+            y: 8
+            width: 110
+            height: 96
+            styles: card_style
+            on_click:
+              - lvgl.page.show: rooms_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: font_icons
+                  text: "󰁍"
 
-        - type: btn
-          id: btn_coffeelamp_lr
-          x: 126
-          y: 8
-          width: 110
-          height: 96
-          checkable: false
-          styles: card_style
-          checked:
-            bg_color: 0x1E5799
-            border_color: 0x5B9BD5
-          on_click:
-            - homeassistant.service:
-                service: light.toggle
-                data:
-                  entity_id: light.gardenlight_3
-          widgets:
-            - type: label
-              align: TOP_MID
-              y: 8
-              text_font: font_icons
-              text: "󰟕"
-            - type: label
-              align: BOTTOM_MID
-              y: -6
-              text_font: font_regular
-              text: "Coffeelamp"
+        - button:
+            id: btn_coffeelamp_lr
+            x: 126
+            y: 8
+            width: 110
+            height: 96
+            checkable: false
+            styles: card_style
+            checked:
+              bg_color: 0x1E5799
+              border_color: 0x5B9BD5
+            on_click:
+              - homeassistant.service:
+                  service: light.toggle
+                  data:
+                    entity_id: light.gardenlight_3
+            widgets:
+              - label:
+                  align: TOP_MID
+                  y: 8
+                  text_font: font_icons
+                  text: "󰟕"
+              - label:
+                  align: BOTTOM_MID
+                  y: -6
+                  text_font: font_regular
+                  text: "Coffeelamp"
