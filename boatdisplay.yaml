@@ -158,9 +158,6 @@ number:
             - light.turn_on:
                 id: backlight_light
                 brightness: !lambda return x / 100.0f;
-            - lvgl.slider.update:
-                id: brightness_slider
-                value: !lambda return (int)x;
 
   - platform: template
     id: inactive_screen_brightness
@@ -216,15 +213,15 @@ font:
   - file: "gfonts://Roboto"
     id: font_regular
     size: 14
-    bpp: 4
+    bpp: 8
   - file: "gfonts://Roboto@700"
     id: font_bold
     size: 20
-    bpp: 4
+    bpp: 8
   - file: "fonts/materialdesignicons-webfont.ttf"
     id: font_icons
     size: 32
-    bpp: 4
+    bpp: 8
     glyphs:
       - "󰋑"  # mdi-heart          (Favorite)
       - "󰔏"  # mdi-thermometer    (Temp)
@@ -269,7 +266,7 @@ lvgl:
       border_color: 0x3A4055
       border_width: 1
       radius: 10
-      text_color: 0xE8E8F0
+      text_color: 0xED941F
       pad_all: 6
 
   pages:
@@ -311,7 +308,7 @@ lvgl:
             y: 8
             width: 110
             height: 96
-            checkable: false
+            checkable: true
             styles: card_style
             checked:
               bg_color: 0x1E5799
@@ -429,7 +426,7 @@ lvgl:
             y: 216
             width: 110
             height: 96
-            checkable: false
+            checkable: true
             styles: card_style
             checked:
               bg_color: 0x1E5799
@@ -761,7 +758,7 @@ lvgl:
             y: 8
             width: 110
             height: 96
-            checkable: false
+            checkable: true
             styles: card_style
             checked:
               bg_color: 0x1E5799
