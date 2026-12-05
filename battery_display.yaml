@@ -1,0 +1,671 @@
+# =============================================================================
+# ESPHome config — WT32-SC01 Plus (ESP32-S3, 480x320 ST7796, FT6336 touch)
+# Boat battery dashboard + lights page, built with LVGL.
+#
+# Requires ESPHome 2025.5 or newer (uses the built-in WT32-SC01-PLUS display
+# preset of the mipi_spi component — no external components needed).
+#
+# IMPORTANT after adopting in Home Assistant:
+#   Settings -> Devices & Services -> ESPHome -> this device -> Configure
+#   -> enable "Allow the device to perform Home Assistant actions"
+#   (needed so the light switches can call light.turn_on / light.turn_off)
+# =============================================================================
+
+substitutions:
+  name: battery-display
+  friendly_name: Battery Display
+
+  # --- Battery entities (Home Assistant) ---
+  ent_soc: sensor.navcorner_cabin_battery_battery          # state of charge, %
+  ent_power: sensor.navcorner_cabin_battery_power          # W (+ = charging)
+  ent_charging: binary_sensor.navcorner_cabin_battery_charging
+  ent_runtime: sensor.navcorner_cabin_battery_runtime      # hours
+  ent_solar: sensor.smartsolar_hq2246awhcv_solar_power     # W
+
+  # --- Light entities ---
+  light_1: light.tz3210_rbixajyp_ts0503b_light
+  light_1_name: "LED Strip 1"
+  light_2: light.ledstrip2
+  light_2_name: "LED Strip 2"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  platformio_options:
+    board_build.flash_mode: dio
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  encryption:
+    key: !secret battery_display__boat_display_api_key
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Battery-Display Fallback"
+
+captive_portal:
+
+# --- Display -------------------------------------------------------------------
+# The ST7796 on this board uses an 8-bit parallel (i80) bus, driven here as an
+# octal SPI bus. WR = GPIO47 (clock), D0-D7 = pins below.
+spi:
+  - id: display_bus
+    type: octal
+    clk_pin: GPIO47
+    data_pins:
+      - GPIO9
+      - number: GPIO46
+        ignore_strapping_warning: true
+      - number: GPIO3
+        ignore_strapping_warning: true
+      - GPIO8
+      - GPIO18
+      - GPIO17
+      - GPIO16
+      - GPIO15
+
+display:
+  - platform: mipi_spi
+    id: main_display
+    model: WT32-SC01-PLUS
+    auto_clear_enabled: false
+
+# --- Touch -------------------------------------------------------------------
+i2c:
+  sda: GPIO6
+  scl: GPIO5
+  scan: true    # boot log should show "Found i2c device at address 0x38" (the touch chip)
+
+touchscreen:
+  - platform: ft63x6
+    id: main_touch
+    interrupt_pin: GPIO7
+    # If touch ever stops responding entirely, remove interrupt_pin again —
+    # the driver then falls back to polling the chip.
+    #
+    # NO transform here on purpose! The lvgl component rotates touch coordinates
+    # itself to match its `rotation:` setting, so the touchscreen must report
+    # raw native (portrait, 320x480) coordinates. Adding a transform would
+    # rotate them twice and taps land in the wrong place.
+    on_touch:
+      # Debug: every detected touch is logged. If you see NO such lines while
+      # tapping, the touch chip isn't being read (check the 0x38 i2c scan line).
+      # If you DO see them, touch works and only the transform needs adjusting.
+      - logger.log:
+          format: "Touch detected: x=%d y=%d (raw: %d/%d)"
+          args: [touch.x, touch.y, touch.x_raw, touch.y_raw]
+    on_release:
+      # any touch: resume the display if paused...
+      - if:
+          condition: lvgl.is_paused
+          then:
+            - lvgl.resume:
+            - lvgl.widget.redraw:
+      # ...and always restore full brightness
+      - light.turn_on:
+          id: backlight
+          brightness: 100%
+
+# --- Backlight ----------------------------------------------------------------
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin:
+      number: GPIO45
+      ignore_strapping_warning: true
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 250ms
+
+# =============================================================================
+# Home Assistant data in
+# =============================================================================
+sensor:
+  # State of charge -> arc + big label, color-coded by level
+  - platform: homeassistant
+    id: batt_soc
+    entity_id: ${ent_soc}
+    on_value:
+      - lvgl.arc.update:
+          id: soc_arc
+          value: !lambda 'return std::isnan(x) ? 0 : x;'
+      - lvgl.label.update:
+          id: soc_value
+          text: !lambda |-
+            char buf[10];
+            if (std::isnan(x)) return std::string("--%");
+            snprintf(buf, sizeof(buf), "%.0f%%", x);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: return x >= 50;
+          then:
+            - lvgl.arc.update: { id: soc_arc, indicator: { arc_color: 0x2BD9A8 } }   # green
+            - lvgl.label.update: { id: soc_value, text_color: 0x2BD9A8 }
+      - if:
+          condition:
+            lambda: return x < 50 && x >= 20;
+          then:
+            - lvgl.arc.update: { id: soc_arc, indicator: { arc_color: 0xFFB640 } }   # amber
+            - lvgl.label.update: { id: soc_value, text_color: 0xFFB640 }
+      - if:
+          condition:
+            lambda: return x < 20;
+          then:
+            - lvgl.arc.update: { id: soc_arc, indicator: { arc_color: 0xFF5252 } }   # red
+            - lvgl.label.update: { id: soc_value, text_color: 0xFF5252 }
+
+  # Power -> signed watts, green charging / amber discharging
+  - platform: homeassistant
+    id: batt_power
+    entity_id: ${ent_power}
+    on_value:
+      - lvgl.label.update:
+          id: power_value
+          text: !lambda |-
+            char buf[16];
+            if (std::isnan(x)) return std::string("--");
+            snprintf(buf, sizeof(buf), "%+.0f W", x);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: return x > 1;
+          then:
+            - lvgl.label.update: { id: power_value, text_color: 0x2BD9A8 }
+          else:
+            - if:
+                condition:
+                  lambda: return x < -1;
+                then:
+                  - lvgl.label.update: { id: power_value, text_color: 0xFFB640 }
+                else:
+                  - lvgl.label.update: { id: power_value, text_color: 0xE8EEF4 }
+
+  # Solar output -> watts, sun-yellow while producing
+  - platform: homeassistant
+    id: solar_power
+    entity_id: ${ent_solar}
+    on_value:
+      - lvgl.label.update:
+          id: solar_value
+          text: !lambda |-
+            char buf[16];
+            if (std::isnan(x)) return std::string("n/a");
+            snprintf(buf, sizeof(buf), "%.0f W", x);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: return x > 1;
+          then:
+            - lvgl.label.update: { id: solar_value, text_color: 0xFFD640 }
+          else:
+            - lvgl.label.update: { id: solar_value, text_color: 0xE8EEF4 }
+
+  # Brightness of light 1 (HA attribute, 0-255) -> slider + % label
+  - platform: homeassistant
+    id: light_1_brightness
+    entity_id: ${light_1}
+    attribute: brightness
+    on_value:
+      - lvgl.slider.update:
+          id: slider_light_1
+          value: !lambda 'return std::isnan(x) ? 0 : x;'
+      - lvgl.label.update:
+          id: light_1_brt_label
+          text: !lambda |-
+            if (std::isnan(x)) return std::string("off");
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%.0f%%", x / 2.55f);
+            return std::string(buf);
+
+  # Brightness of light 2 (HA attribute, 0-255) -> slider + % label
+  - platform: homeassistant
+    id: light_2_brightness
+    entity_id: ${light_2}
+    attribute: brightness
+    on_value:
+      - lvgl.slider.update:
+          id: slider_light_2
+          value: !lambda 'return std::isnan(x) ? 0 : x;'
+      - lvgl.label.update:
+          id: light_2_brt_label
+          text: !lambda |-
+            if (std::isnan(x)) return std::string("off");
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%.0f%%", x / 2.55f);
+            return std::string(buf);
+
+  # Runtime (hours) -> "12h 30m"
+  - platform: homeassistant
+    id: batt_runtime
+    entity_id: ${ent_runtime}
+    on_value:
+      - logger.log:
+          format: "Runtime raw value: %.2f h"
+          args: [x]
+      # shows "Unknown" when the entity reports unavailable/unknown
+      # (e.g. while charging); the label also starts as "Unknown" at boot
+      - lvgl.label.update:
+          id: runtime_value
+          text: !lambda |-
+            if (std::isnan(x) || x < 0) return std::string("Unknown");
+            int mins = (int)(x * 60.0f);
+            char buf[20];
+            if (mins >= 6000) { snprintf(buf, sizeof(buf), ">99 h"); }
+            else { snprintf(buf, sizeof(buf), "%dh %02dm", mins / 60, mins % 60); }
+            return std::string(buf);
+
+binary_sensor:
+  # Charging -> bolt icon + status card
+  - platform: homeassistant
+    id: batt_charging
+    entity_id: ${ent_charging}
+    trigger_on_initial_state: true   # fire on_state for the FIRST value from HA at boot, not only on changes
+    on_state:
+      - logger.log:
+          format: "Charging state received: %d"
+          args: [x]
+      - lvgl.widget.update:
+          id: charge_icon
+          hidden: !lambda return !x;
+      - lvgl.label.update:
+          id: status_value
+          text: !lambda 'return x ? std::string("Charging") : std::string("Discharging");'
+          text_color: !lambda 'return x ? lv_color_hex(0x2BD9A8) : lv_color_hex(0xFFB640);'
+
+  # Light state feedback so the on-screen switches follow HA
+  - platform: homeassistant
+    id: light_1_state
+    entity_id: ${light_1}
+    trigger_on_initial_state: true   # fire on_state for the FIRST value from HA at boot, not only on changes
+    on_state:
+      - lvgl.widget.update:
+          id: sw_light_1
+          state:
+            checked: !lambda return x;
+      # name lights up yellow while the light is on
+      - lvgl.label.update:
+          id: light_1_name_label
+          text_color: !lambda 'return x ? lv_color_hex(0xFFD640) : lv_color_hex(0xE8EEF4);'
+  - platform: homeassistant
+    id: light_2_state
+    entity_id: ${light_2}
+    trigger_on_initial_state: true   # fire on_state for the FIRST value from HA at boot, not only on changes
+    on_state:
+      - lvgl.widget.update:
+          id: sw_light_2
+          state:
+            checked: !lambda return x;
+      # name lights up yellow while the light is on
+      - lvgl.label.update:
+          id: light_2_name_label
+          text_color: !lambda 'return x ? lv_color_hex(0xFFD640) : lv_color_hex(0xE8EEF4);'
+
+# =============================================================================
+# LVGL UI
+# =============================================================================
+lvgl:
+  displays: [main_display]
+  touchscreens: [main_touch]
+  rotation: 90        # landscape, USB on the left. Use 270 to flip.
+  color_depth: 16
+  bg_color: 0x0B1521                # deep navy
+  text_color: 0xE8EEF4
+  # default styling for ALL widgets of a type — without this, labels that don't
+  # set an explicit text_color fall back to LVGL's dark theme default and are
+  # nearly invisible on the dark background
+  theme:
+    label:
+      text_color: 0xE8EEF4
+
+  # Dim to 40% after 5 min idle, display off after 4 hours. Touch wakes it up.
+  on_idle:
+    - timeout: 5min
+      then:
+        - light.turn_on: { id: backlight, brightness: 40% }
+    - timeout: 4h
+      then:
+        - light.turn_off: backlight
+        - lvgl.pause:
+
+  style_definitions:
+    - id: card
+      bg_color: 0x16283E
+      bg_opa: COVER
+      radius: 14
+      border_width: 0
+      pad_all: 12
+    - id: caption
+      text_color: 0xB6C4D8
+      text_font: montserrat_14
+    - id: header_bar
+      bg_color: 0x101E30
+      bg_opa: COVER
+      radius: 0
+      border_width: 0
+
+  pages:
+    # -------------------------------------------------------------------------
+    # PAGE 1 — Battery dashboard
+    # -------------------------------------------------------------------------
+    - id: battery_page
+      pad_all: 0
+      widgets:
+        # Header
+        - obj:
+            x: 0
+            y: 0
+            width: 480
+            height: 52
+            styles: header_bar
+            scrollable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 16
+                  text: "BATTERY"
+                  text_font: montserrat_18
+                  text_color: 0xE8EEF4
+              - button:
+                  id: btn_to_lights
+                  align: RIGHT_MID
+                  x: -10
+                  width: 160
+                  height: 44
+                  radius: 10
+                  bg_color: 0x2454A6
+                  on_click:
+                    - lvgl.page.show:
+                        id: lights_page
+                        animation: NONE
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "Lights  "
+                        text_font: montserrat_16
+                        text_color: 0xFFFFFF
+
+        # State-of-charge arc
+        - arc:
+            id: soc_arc
+            x: 22
+            y: 68
+            width: 226
+            height: 226
+            min_value: 0
+            max_value: 100
+            value: 0
+            adjustable: false
+            arc_width: 20
+            arc_color: 0x1E3653          # background track
+            start_angle: 135
+            end_angle: 45
+            indicator:
+              arc_color: 0x2BD9A8
+              arc_width: 20
+              arc_rounded: true
+            knob:
+              bg_opa: TRANSP
+            widgets:
+              - label:
+                  id: charge_icon
+                  align: CENTER
+                  y: -58
+                  text: ""          # lightning bolt
+                  text_font: montserrat_22
+                  text_color: 0xFFD640
+                  hidden: true
+              - label:
+                  id: soc_value
+                  align: CENTER
+                  y: -6
+                  text: "--%"
+                  text_font: montserrat_44
+                  text_color: 0x2BD9A8
+              - label:
+                  align: CENTER
+                  y: 36
+                  text: "STATE OF CHARGE"
+                  styles: caption
+
+        # Stat cards, right side (caption left, value right)
+        - obj:
+            x: 262
+            y: 64
+            width: 202
+            height: 58
+            styles: card
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, text: "POWER", styles: caption }
+              - label:
+                  id: power_value
+                  align: RIGHT_MID
+                  text: "--"
+                  text_font: montserrat_24
+        - obj:
+            x: 262
+            y: 126
+            width: 202
+            height: 58
+            styles: card
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, text: "SOLAR", styles: caption }
+              - label:
+                  id: solar_value
+                  align: RIGHT_MID
+                  text: "--"
+                  text_font: montserrat_24
+        - obj:
+            x: 262
+            y: 188
+            width: 202
+            height: 58
+            styles: card
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, text: "RUNTIME", styles: caption }
+              - label:
+                  id: runtime_value
+                  align: RIGHT_MID
+                  text: "Unknown"
+                  text_color: 0xE8EEF4
+                  text_font: montserrat_18
+        - obj:
+            x: 262
+            y: 250
+            width: 202
+            height: 58
+            styles: card
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, text: "STATUS", styles: caption }
+              - label:
+                  id: status_value
+                  align: RIGHT_MID
+                  text: "Unknown"
+                  text_color: 0xE8EEF4
+                  text_font: montserrat_18
+
+    # -------------------------------------------------------------------------
+    # PAGE 2 — Lights
+    # -------------------------------------------------------------------------
+    - id: lights_page
+      pad_all: 0
+      widgets:
+        # Header
+        - obj:
+            x: 0
+            y: 0
+            width: 480
+            height: 52
+            styles: header_bar
+            scrollable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 16
+                  text: "LIGHTS"
+                  text_font: montserrat_18
+                  text_color: 0xE8EEF4
+              - button:
+                  align: RIGHT_MID
+                  x: -10
+                  width: 160
+                  height: 44
+                  radius: 10
+                  bg_color: 0x2454A6
+                  on_click:
+                    - lvgl.page.show:
+                        id: battery_page
+                        animation: NONE
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\uF053  Battery"
+                        text_font: montserrat_16
+                        text_color: 0xFFFFFF
+
+        # Light cards: name + on/off switch + brightness slider
+        - obj:
+            x: 20
+            y: 72
+            width: 215
+            height: 228
+            styles: card
+            scrollable: false
+            widgets:
+              - label:
+                  id: light_1_name_label
+                  align: TOP_MID
+                  y: 2
+                  text: "${light_1_name}"
+                  text_font: montserrat_20
+              - switch:
+                  id: sw_light_1
+                  align: TOP_MID
+                  y: 34
+                  width: 96
+                  height: 46
+                  bg_color: 0x22354F
+                  indicator: { checked: { bg_color: 0x2BD9A8 } }
+                  on_value:
+                    - homeassistant.action:
+                        action: !lambda 'return x ? "light.turn_on" : "light.turn_off";'
+                        data:
+                          entity_id: ${light_1}
+              - label:
+                  id: light_1_brt_label
+                  align: BOTTOM_MID
+                  y: -50
+                  text: "--"
+                  text_font: montserrat_24
+              - slider:
+                  id: slider_light_1
+                  align: BOTTOM_MID
+                  y: -18
+                  width: 170
+                  height: 14
+                  min_value: 0
+                  max_value: 255
+                  bg_color: 0x22354F
+                  indicator: { bg_color: 0x2BD9A8 }
+                  knob: { bg_color: 0xE8EEF4 }
+                  on_value:
+                    # live % readout while dragging (no HA call yet)
+                    - lvgl.label.update:
+                        id: light_1_brt_label
+                        text:
+                          format: "%.0f%%"
+                          args: ['x / 2.55']
+                  on_release:
+                    # send brightness to HA once the finger lifts
+                    - homeassistant.action:
+                        action: light.turn_on
+                        data:
+                          entity_id: ${light_1}
+                          brightness: !lambda return int(x);
+        - obj:
+            x: 245
+            y: 72
+            width: 215
+            height: 228
+            styles: card
+            scrollable: false
+            widgets:
+              - label:
+                  id: light_2_name_label
+                  align: TOP_MID
+                  y: 2
+                  text: "${light_2_name}"
+                  text_font: montserrat_20
+              - switch:
+                  id: sw_light_2
+                  align: TOP_MID
+                  y: 34
+                  width: 96
+                  height: 46
+                  bg_color: 0x22354F
+                  indicator: { checked: { bg_color: 0x2BD9A8 } }
+                  on_value:
+                    - homeassistant.action:
+                        action: !lambda 'return x ? "light.turn_on" : "light.turn_off";'
+                        data:
+                          entity_id: ${light_2}
+              - label:
+                  id: light_2_brt_label
+                  align: BOTTOM_MID
+                  y: -50
+                  text: "--"
+                  text_font: montserrat_24
+              - slider:
+                  id: slider_light_2
+                  align: BOTTOM_MID
+                  y: -18
+                  width: 170
+                  height: 14
+                  min_value: 0
+                  max_value: 255
+                  bg_color: 0x22354F
+                  indicator: { bg_color: 0x2BD9A8 }
+                  knob: { bg_color: 0xE8EEF4 }
+                  on_value:
+                    # live % readout while dragging (no HA call yet)
+                    - lvgl.label.update:
+                        id: light_2_brt_label
+                        text:
+                          format: "%.0f%%"
+                          args: ['x / 2.55']
+                  on_release:
+                    # send brightness to HA once the finger lifts
+                    - homeassistant.action:
+                        action: light.turn_on
+                        data:
+                          entity_id: ${light_2}
+                          brightness: !lambda return int(x);
+
+
