@@ -106,7 +106,7 @@ substitutions:
   ent_soc: sensor.your_battery_soc            # state of charge, %
   ent_power: sensor.your_battery_power        # W, positive = charging
   ent_charging: binary_sensor.your_battery_charging
-  ent_runtime: sensor.your_battery_runtime    # hours
+  ent_runtime: sensor.battery_runtime_stable  # hours, use the "stable runtime" sensor (see Workaround below)
   ent_solar: sensor.your_solar_power          # W
 
   # Lights
@@ -134,10 +134,62 @@ Tips:
 - **Colours and thresholds:** hex colours and the 50 % / 20 % thresholds live in the `batt_soc` sensor.
 - **Idle timings:** the `on_idle` timeouts under `lvgl:`.
 
+## Workaround: a "stable runtime" sensor
+
+**Problem:** the runtime reported by the BMS is not always available while discharging. In my case the BMS is not
+sensitive enough to measure very low power usage, so the runtime entity is `unknown` most of the time and only shows
+a correct value for a few minutes now and then. Pointing the display straight at it means it shows "Unknown" far too
+often.
+
+**Remedy:** create a template sensor in Home Assistant that keeps the **last known valid runtime**. It only updates
+when the BMS reports a real value and otherwise holds the previous one. That the value is refreshed only once every
+few minutes hardly matters: the remaining runtime does not change much in that time, so the held value is still
+a good indication.
+
+Add this to your Home Assistant `configuration.yaml` (or a template package) and replace the source entity with your
+own BMS runtime entity:
+
+```yaml
+template:
+  - triggers:
+      - trigger: state
+        entity_id: sensor.your_battery_runtime      # the raw runtime entity from BMS_BLE-HA
+    sensor:
+      - name: "Battery runtime (stable)"            # becomes sensor.battery_runtime_stable
+        unique_id: battery_runtime_stable
+        unit_of_measurement: "h"
+        device_class: duration
+        state_class: measurement
+        state: >
+          {% set v = trigger.to_state.state %}
+          {% if is_number(v) %}
+            {{ v | float }}
+          {% else %}
+            {{ this.state }}
+          {% endif %}
+```
+
+Notes:
+
+- The sensor only changes when the source reports a number; `unknown` and `unavailable` are ignored and the previous
+  value is kept. Until the first valid value arrives (for example right after the very first setup) the sensor itself
+  is `unknown`, so the display shows "Unknown" for a short while.
+- Keep the unit in hours (convert in the template if your source uses minutes), because the display config expects hours.
+- The sensor holds its last value also while charging, when the BMS has no runtime to report. The display's STATUS card
+  tells you whether the battery is charging, so read the runtime together with it.
+- Reload template entities (*Developer tools -> YAML -> Template entities*) or restart Home Assistant after adding it.
+
+**Use it on the display:** set `ent_runtime` in the `substitutions:` block to this stable sensor, not the raw BMS
+entity:
+
+```yaml
+  ent_runtime: sensor.battery_runtime_stable
+```
+
 ## Troubleshooting
 
 - **Values show `--`, `n/a` or `Unknown`:** the entity ID is wrong or unavailable in Home Assistant. Check the
-  device log. Runtime may legitimately be unknown while charging.
+  device log. If only the runtime keeps showing "Unknown", use the stable runtime sensor described above.
 - **BMS data missing in Home Assistant:** that is the BMS_BLE-HA side; check Bluetooth range from the Home
   Assistant host (or Bluetooth proxy) to the battery, and that the phone app is not holding the connection.
 - **Touch does nothing:** check the `0x38` i2c scan line. If it is missing, remove `interrupt_pin` from the
