@@ -1,4 +1,4 @@
-# SC01PLUS-dashboard
+# SC01PLUS battery monitor
 
 A glanceable **battery and solar status display for a boat**, built with ESPHome on a small touchscreen and fed by Home Assistant.
 
