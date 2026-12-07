@@ -19,7 +19,7 @@ substitutions:
   ent_soc: sensor.navcorner_cabin_battery_battery          # state of charge, %
   ent_power: sensor.navcorner_cabin_battery_power          # W (+ = charging)
   ent_charging: binary_sensor.navcorner_cabin_battery_charging
-  ent_runtime: sensor.navcorner_cabin_battery_runtime      # hours
+  ent_runtime: sensor.battery_runtime_stabiel              # hours
   ent_solar: sensor.smartsolar_hq2246awhcv_solar_power     # W
 
   # --- Light entities ---
