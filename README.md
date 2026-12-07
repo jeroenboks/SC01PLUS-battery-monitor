@@ -154,25 +154,23 @@ template:
   - triggers:
       - trigger: state
         entity_id: sensor.your_battery_runtime      # the raw runtime entity from BMS_BLE-HA
+        not_to:                                     # ignore the moments the BMS has no value
+          - unknown
+          - unavailable
     sensor:
       - name: "Battery runtime (stable)"            # becomes sensor.battery_runtime_stable
         unique_id: battery_runtime_stable
         unit_of_measurement: "h"
         device_class: duration
         state_class: measurement
-        state: >
-          {% set v = trigger.to_state.state %}
-          {% if is_number(v) %}
-            {{ v | float }}
-          {% else %}
-            {{ this.state }}
-          {% endif %}
+        icon: mdi:battery-clock
+        state: "{{ trigger.to_state.state | float | round(2) }}"
 ```
 
 Notes:
 
-- The sensor only changes when the source reports a number; `unknown` and `unavailable` are ignored and the previous
-  value is kept. Until the first valid value arrives (for example right after the very first setup) the sensor itself
+- The state trigger skips `unknown` and `unavailable` (`not_to`), so the sensor only changes when the source reports a
+  real number and otherwise keeps its previous value, without template errors in the log. Until the first valid value arrives (for example right after the very first setup) the sensor itself
   is `unknown`, so the display shows "Unknown" for a short while.
 - Keep the unit in hours (convert in the template if your source uses minutes), because the display config expects hours.
 - The sensor holds its last value also while charging, when the BMS has no runtime to report. The display's STATUS card
