@@ -32,6 +32,10 @@ right units will do. Solar data in my setup comes from a Victron SmartSolar cont
 
 ## What the display shows
 
+![Mockup of the battery page and the lights page](docs/display.svg)
+
+*Illustrative mockup with sample values, drawn from the layout in the config.*
+
 Two touch pages (landscape, dark theme):
 
 **Battery page**
@@ -146,7 +150,7 @@ Tips:
 
 | File | What it is |
 |------|------------|
-| `battery_display.yaml` | Current config: battery dashboard and lights page. |
-| `boatdisplay.yaml` | Earlier version based on public examples, kept for reference. |
+| `battery_display.yaml` | The ESPHome config: battery dashboard and lights page. |
+| `docs/display.svg` | Mockup of the two pages shown above. |
 
 Started from public ESPHome / WT32-SC01 Plus examples, then reworked into the LVGL dashboard above.
